@@ -59,6 +59,13 @@ def _adapter_node[Owner](
         try:
             return method(owner, state)
         except Exception as error:  # pylint: disable=broad-exception-caught
+            if isinstance(error, project.UnsupportedScopeError):
+                return _failure(
+                    state,
+                    method.__name__,
+                    "unsupported_scope",
+                    str(error),
+                )
             return _failure(
                 state,
                 method.__name__,

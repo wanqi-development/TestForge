@@ -53,6 +53,34 @@ def test_compile_pause_and_approve() -> None:
     assert not graph.get_state(config).next
 
 
+def test_unsupported_scope_fails_before_planning_or_execution() -> None:
+    """An unsupported scope terminates during analysis without a plan or run."""
+    graph = compile_api_test_graph()
+    task = TASK | {"task_id": "unsupported-scope", "scope": ["/users"]}
+    config = task_config(task["task_id"])
+
+    output = graph.invoke(task, config)
+
+    assert output["status"] == "failed"
+    assert output["result"]["failure"] == {
+        "stage": "analyze_project",
+        "issues": [
+            {
+                "code": "unsupported_scope",
+                "message": "Unsupported scope: /users",
+            }
+        ],
+    }
+    state = graph.get_state(config).values
+    assert "project_profile" not in state
+    assert "api_specs" not in state
+    assert "test_plan" not in state
+    assert "cases" not in state
+    assert "generated_files" not in state
+    assert "run_ref" not in state
+    assert not graph.get_state(config).next
+
+
 def test_edit_revalidates_and_requires_a_fresh_approval() -> None:
     """A valid edit returns to review, and execution uses the edited IDs."""
     graph = compile_api_test_graph()

@@ -74,6 +74,34 @@ def test_invalid_parameters(options: list[str]) -> None:
     assert "Error" in result.output
 
 
+def test_unsupported_scope_returns_structured_failure() -> None:
+    """The CLI rejects a scope the offline stub cannot analyze."""
+    result = RUNNER.invoke(
+        app,
+        [
+            "generate-api-tests",
+            "--objective",
+            "Check users",
+            "--scope",
+            "/users",
+        ],
+    )
+
+    assert result.exit_code == 0, result.output
+    payload = json.loads(result.stdout)
+    assert payload["status"] == "failed"
+    assert payload["result"]["failure"] == {
+        "stage": "analyze_project",
+        "issues": [
+            {
+                "code": "unsupported_scope",
+                "message": "Unsupported scope: /users",
+            }
+        ],
+    }
+    assert "review" not in payload
+
+
 def test_service_keeps_review_and_result_on_the_task_thread() -> None:
     """The same service can inspect and resume a paused task."""
     service = ApiTestService()
