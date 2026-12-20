@@ -1,0 +1,7 @@
+{
+  "task_id": "health-demo",
+  "objective": "Check whether the demo health endpoint reports success",
+  "scope": ["/health"],
+  "case_retry_limit": 2,
+  "code_retry_limit": 2
+}
