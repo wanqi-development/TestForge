@@ -1,0 +1,41 @@
+[build-system]
+requires = ["uv_build>=0.11,<0.12"]
+build-backend = "uv_build"
+
+[project]
+name = "testforge"
+version = "0.1.0"
+description = "An offline API testing workflow skeleton built with LangGraph."
+readme = "README.md"
+requires-python = ">=3.12"
+license = "MIT"
+license-files = ["LICENSE"]
+dependencies = [
+    "langgraph>=1.0,<2",
+    "pydantic>=2.10,<3",
+    "typer>=0.16,<1",
+]
+
+[project.scripts]
+testforge = "testforge.api.cli:main"
+
+[dependency-groups]
+dev = ["pylint>=3.3,<5", "pytest>=8,<10", "ruff>=0.11,<1"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = ["-p", "no:cacheprovider"]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 80
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "I"]
+
+[tool.pylint.format]
+max-line-length = 80
+
+[tool.pylint.messages_control]
+# Exact type checks distinguish JSON integers from booleans.
+disable = ["unidiomatic-typecheck"]
