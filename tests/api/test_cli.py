@@ -119,3 +119,107 @@ def test_service_keeps_review_and_result_on_the_task_thread() -> None:
     assert service.resume(task.task_id, decision) == WorkflowStatus.COMPLETED
     assert service.pending_review(task.task_id) is None
     assert service.result(task.task_id) is not None
+
+
+_OPENAPI_FIXTURES = Path(__file__).parents[1] / "fixtures" / "openapi"
+
+
+def test_openapi_cli_review_and_approval() -> None:
+    """Report imported inventory during review and after local approval."""
+    args = [
+        "generate-api-tests",
+        "--openapi",
+        str(_OPENAPI_FIXTURES / "users-3.1.yaml"),
+    ]
+    reviewed = RUNNER.invoke(app, args)
+    assert reviewed.exit_code == 0, reviewed.output
+    payload = json.loads(reviewed.stdout)
+    selected = ["GET /users", "POST /users"]
+    assert payload["status"] == "awaiting_review"
+    assert payload["project_profile"]["openapi"]["openapi_version"] == "3.1.0"
+    assert [spec["endpoint_id"] for spec in payload["api_specs"]] == selected
+    assert payload["review"]["test_plan"]["endpoint_ids"] == selected
+    approved = RUNNER.invoke(app, [*args, "--resume", "approve"])
+    assert approved.exit_code == 0, approved.output
+    final = json.loads(approved.stdout)
+    assert final["status"] == "completed"
+    assert final["api_specs"] == payload["api_specs"]
+    assert final["result"]["run_summary"]["passed"] == 2
+
+
+def test_import_task_file_without_scope(tmp_path: Path) -> None:
+    """OpenAPI task JSON may omit the scope without changing demo inputs."""
+    task = tmp_path / "task.json"
+    task.write_text(
+        json.dumps({"task_id": "json-task", "objective": "Review status"}),
+        encoding="utf-8",
+    )
+    result = RUNNER.invoke(
+        app,
+        [
+            "generate-api-tests",
+            "--openapi",
+            str(_OPENAPI_FIXTURES / "status-3.0.json"),
+            "--task-file",
+            str(task),
+        ],
+    )
+    assert result.exit_code == 0, result.output
+    data = json.loads(result.stdout)
+    assert data["task_id"] == "json-task"
+    assert len(data["api_specs"]) == 2
+
+
+@pytest.mark.parametrize(
+    ("source", "options", "reason"),
+    [
+        ("missing.yaml", [], "Cannot read local file"),
+        ("", [], "Expected a file path"),
+        (
+            "users-3.1.yaml",
+            ["--scope", "/users2"],
+            "Scope matched no API operations",
+        ),
+    ],
+)
+def test_openapi_analysis_failure_is_nonzero(source, options, reason) -> None:
+    """Explicit import failures report analysis errors and never return a review."""
+    file = str(_OPENAPI_FIXTURES / source) if source else ""
+    result = RUNNER.invoke(
+        app,
+        [
+            "generate-api-tests",
+            "--openapi",
+            file,
+            *options,
+            "--resume",
+            "approve",
+        ],
+    )
+    assert result.exit_code == 1, result.output
+    payload = json.loads(result.stdout)
+    assert payload["status"] == "failed"
+    assert payload["result"]["failure"]["stage"] == "analyze_project"
+    issue = payload["result"]["failure"]["issues"][0]
+    assert issue["code"] == "openapi_import"
+    assert reason in issue["message"]
+    assert "review" not in payload and "api_specs" not in payload
+    assert "stub://" not in result.stdout
+
+
+@pytest.mark.parametrize("scope", ["", " /users", "/users ", "/users/*"])
+def test_import_scope_is_checked_before_task_normalization(scope: str) -> None:
+    """A blank or invalid explicit CLI scope is not treated as omitted."""
+    result = RUNNER.invoke(
+        app,
+        [
+            "generate-api-tests",
+            "--openapi",
+            str(_OPENAPI_FIXTURES / "users-3.1.yaml"),
+            "--scope",
+            scope,
+        ],
+    )
+    assert result.exit_code == 2, result.output
+    assert "scope/0" in result.output
+    assert "Invalid path-template scope" in result.output

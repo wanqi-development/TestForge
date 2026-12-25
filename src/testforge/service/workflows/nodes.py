@@ -11,6 +11,7 @@ from pydantic import ValidationError
 
 from testforge.adapters import artifacts, execution, llm, project
 from testforge.domain import models, validation
+from testforge.domain.openapi import OpenApiImportError
 from testforge.service.workflows.state import ApiTestPatch, ApiTestState
 
 
@@ -58,6 +59,10 @@ def _adapter_node[Owner](
     def guarded(owner: Owner, state: ApiTestState) -> ApiTestPatch:
         try:
             return method(owner, state)
+        except OpenApiImportError as error:
+            return _failure(
+                state, method.__name__, "openapi_import", str(error)
+            )
         except Exception as error:  # pylint: disable=broad-exception-caught
             if isinstance(error, project.UnsupportedScopeError):
                 return _failure(
@@ -132,13 +137,16 @@ class WorkflowNodes:
 
     @_adapter_node
     def analyze_project(self, state: ApiTestState) -> ApiTestPatch:
-        """Validate the input and obtain a structured project fixture."""
+        """Validate the input and obtain structured project metadata."""
         task = _task(state)
         profile, endpoints = self._adapters.project.analyze(task)
         return {
-            "project_profile": profile.model_dump(mode="json"),
+            "project_profile": profile.model_dump(
+                mode="json", exclude_none=True
+            ),
             "api_specs": [
-                endpoint.model_dump(mode="json") for endpoint in endpoints
+                endpoint.model_dump(mode="json", exclude_none=True)
+                for endpoint in endpoints
             ],
             "status": models.WorkflowStatus.RUNNING.value,
             "case_retries": 0,

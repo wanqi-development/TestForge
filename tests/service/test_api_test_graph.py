@@ -11,6 +11,7 @@ from testforge.adapters.artifacts import GeneratedSuite
 from testforge.adapters.llm import StubTestGenerator
 from testforge.domain.models import ApiEndpoint, ApiTestCase
 from testforge.domain.models import TestPlan as ApiPlan
+from testforge.service.openapi_analyzer import OpenApiProjectAnalyzer
 from testforge.service.workflows.nodes import WorkflowAdapters
 from testforge.service.workflows.runtime import (
     compile_api_test_graph,
@@ -191,3 +192,69 @@ def test_adapter_failure_is_structured() -> None:
     assert failure["stage"] == "generate_cases"
     assert failure["issues"][0]["code"] == "adapter_error"
     assert "private adapter detail" not in json.dumps(output)
+
+
+def test_import_checkpoint_and_resume_only_use_selected_endpoints(tmp_path):
+    """A successful review uses the same runtime inventory without rereading."""
+    source = tmp_path / "local.json"
+    operation = {"responses": {"200": {"description": "OK"}}}
+    source.write_text(
+        json.dumps(
+            {
+                "openapi": "3.1.0",
+                "info": {"title": "Local", "version": "1"},
+                "paths": {
+                    "/users": {"get": operation, "post": operation},
+                    "/health": {"get": operation},
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    graph = compile_api_test_graph(
+        WorkflowAdapters(project=OpenApiProjectAnalyzer(str(source)))
+    )
+    config = task_config(TASK["task_id"])
+    output = graph.invoke(TASK | {"scope": ["/users"]}, config)
+    assert output["status"] == "awaiting_review"
+    expected = ["GET /users", "POST /users"]
+    request = output["__interrupt__"][0].value
+    assert request["test_plan"]["endpoint_ids"] == expected
+    assert [case["endpoint_id"] for case in request["cases"]] == expected
+    state = graph.get_state(config).values
+    assert [spec["endpoint_id"] for spec in state["api_specs"]] == expected
+    assert json.loads(json.dumps(state)) == state
+    source.unlink()
+    complete = graph.invoke(Command(resume={"action": "approve"}), config)
+    assert complete["status"] == "completed"
+    assert complete["result"]["run_summary"]["passed"] == 2
+    assert graph.get_state(config).values["api_specs"] == state["api_specs"]
+
+
+def test_import_failure_does_not_call_generator(tmp_path, monkeypatch):
+    """An analysis failure takes the terminal branch without downstream work."""
+    calls = []
+
+    def unexpected(*_args, **_kwargs):
+        calls.append("plan")
+        pytest.fail("Unexpected downstream work")
+
+    monkeypatch.setattr(StubTestGenerator, "plan", unexpected)
+    graph = compile_api_test_graph(
+        WorkflowAdapters(
+            project=OpenApiProjectAnalyzer(str(tmp_path / "missing.json"))
+        )
+    )
+    config = task_config(TASK["task_id"])
+    output = graph.invoke(TASK, config)
+    assert output["status"] == "failed" and "__interrupt__" not in output
+    failure = output["result"]["failure"]
+    assert failure["stage"] == "analyze_project"
+    assert "missing.json" in failure["issues"][0]["message"]
+    assert not calls
+    state = graph.get_state(config).values
+    assert (
+        not {"api_specs", "test_plan", "cases", "generated_files", "run_ref"}
+        & state.keys()
+    )
+    assert not graph.get_state(config).next
