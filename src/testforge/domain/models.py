@@ -12,6 +12,8 @@ from pydantic import (
     model_validator,
 )
 
+from testforge.domain.openapi import OpenApiOperation, OpenApiSource
+
 Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 RetryLimit = Annotated[int, Field(strict=True, ge=0, le=10)]
 Count = Annotated[int, Field(strict=True, ge=0)]
@@ -67,9 +69,12 @@ class ApiEndpoint(_Contract):
     """Symbolic API reference; never used as a network destination."""
 
     endpoint_id: Text
-    method: Literal["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"]
+    method: Literal[
+        "GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "TRACE"
+    ]
     path: Annotated[Text, Field(pattern=r"^/[^/]|^/$")]
     source_ref: Text
+    operation: OpenApiOperation | None = None
 
 
 class ProjectProfile(_Contract):
@@ -77,6 +82,7 @@ class ProjectProfile(_Contract):
 
     name: Text
     source_ref: Text
+    openapi: OpenApiSource | None = None
 
 
 class TestPlan(_Contract):  # pylint: disable=too-few-public-methods
