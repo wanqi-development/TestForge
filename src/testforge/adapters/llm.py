@@ -1,5 +1,6 @@
 """Structured generation boundary and deterministic offline stub."""
 
+import re
 from collections.abc import Sequence
 from typing import Protocol
 
@@ -27,8 +28,24 @@ class TestGenerator(Protocol):
         """Produce a descriptor, not runnable source."""
 
 
+def _expected_status(endpoint: models.ApiEndpoint) -> tuple[int, str]:
+    """Prefer an exact imported success status over range or fallback."""
+    if endpoint.operation is None:
+        return 200, ""
+    statuses = endpoint.operation.responses
+    exact = min(
+        (int(code) for code in statuses if re.fullmatch(r"2[0-9]{2}", code)),
+        default=None,
+    )
+    if exact is not None:
+        return exact, ""
+    if "2XX" in statuses:
+        return 200, " (representative of declared 2XX range)"
+    return 200, " (placeholder; no 2xx response declared)"
+
+
 class StubTestGenerator:
-    """Generate one status-code case per selected fixture endpoint."""
+    """Generate one offline status-code case per selected endpoint."""
 
     def plan(
         self,
@@ -45,20 +62,29 @@ class StubTestGenerator:
     def cases(
         self, plan: models.TestPlan, endpoints: Sequence[models.ApiEndpoint]
     ) -> list[models.ApiTestCase]:
-        """Return cases with a 200 status-code assertion."""
-        return [
-            models.ApiTestCase(
-                case_id=f"{endpoint.endpoint_id}-status",
-                title=f"{endpoint.method} {endpoint.path} returns 200",
-                endpoint_id=endpoint.endpoint_id,
-                source_ref=endpoint.source_ref,
-                assertions=[
-                    models.ResponseAssertion(kind="status_code", expected=200)
-                ],
+        """Use declared success statuses when importing an OpenAPI document."""
+        cases = []
+        for endpoint in endpoints:
+            if endpoint.endpoint_id not in plan.endpoint_ids:
+                continue
+            expected, note = _expected_status(endpoint)
+            label = (
+                f"{endpoint.method} {endpoint.path} returns {expected}{note}"
             )
-            for endpoint in endpoints
-            if endpoint.endpoint_id in plan.endpoint_ids
-        ]
+            cases.append(
+                models.ApiTestCase(
+                    case_id=f"{endpoint.endpoint_id}-status",
+                    title=label,
+                    endpoint_id=endpoint.endpoint_id,
+                    source_ref=endpoint.source_ref,
+                    assertions=[
+                        models.ResponseAssertion(
+                            kind="status_code", expected=expected
+                        )
+                    ],
+                )
+            )
+        return cases
 
     def code(self, cases: Sequence[models.ApiTestCase]) -> GeneratedSuite:
         """Represent a suite only by its approved case IDs."""

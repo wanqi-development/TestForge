@@ -20,7 +20,11 @@ def test_help_and_demo() -> None:
     assert "generate-api-tests" in help_result.stdout
     result = RUNNER.invoke(app, ["generate-api-tests"])
     assert result.exit_code == 0, result.output
-    assert json.loads(result.stdout)["status"] == "awaiting_review"
+    payload = json.loads(result.stdout)
+    assert payload["status"] == "awaiting_review"
+    for case in payload["review"]["cases"]:
+        assert case["assertions"][0]["expected"] == 200
+        assert case["title"].endswith("returns 200")
     assert "--resume approve" in result.stderr
 
 
@@ -139,12 +143,51 @@ def test_openapi_cli_review_and_approval() -> None:
     assert payload["project_profile"]["openapi"]["openapi_version"] == "3.1.0"
     assert [spec["endpoint_id"] for spec in payload["api_specs"]] == selected
     assert payload["review"]["test_plan"]["endpoint_ids"] == selected
+    cases = payload["review"]["cases"]
+    assert [case["assertions"][0]["expected"] for case in cases] == [200, 201]
     approved = RUNNER.invoke(app, [*args, "--resume", "approve"])
     assert approved.exit_code == 0, approved.output
     final = json.loads(approved.stdout)
     assert final["status"] == "completed"
     assert final["api_specs"] == payload["api_specs"]
     assert final["result"]["run_summary"]["passed"] == 2
+
+
+@pytest.mark.parametrize(
+    ("statuses", "expected", "qualifier"),
+    [
+        (["400", "204", "default"], 204, ""),
+        (["2XX", "204", "201"], 201, ""),
+        (["2XX", "400"], 200, " (representative of declared 2XX range)"),
+        (["400", "default"], 200, " (placeholder; no 2xx response declared)"),
+        ([], 200, " (placeholder; no 2xx response declared)"),
+    ],
+)
+def test_import_review_status_selection(
+    tmp_path, statuses, expected, qualifier
+):
+    """Review asserts a declared success status or explains a fallback."""
+    operation = {}
+    if statuses:
+        operation["responses"] = {
+            key: {"description": "Fixture"} for key in statuses
+        }
+    file = tmp_path / "status.json"
+    file.write_text(
+        json.dumps(
+            {
+                "openapi": "3.1.1",
+                "info": {"title": "Status", "version": "1"},
+                "paths": {"/check": {"get": operation}},
+            }
+        ),
+        encoding="utf-8",
+    )
+    result = RUNNER.invoke(app, ["generate-api-tests", "--openapi", str(file)])
+    assert result.exit_code == 0, result.output
+    case = json.loads(result.stdout)["review"]["cases"][0]
+    assert case["assertions"][0]["expected"] == expected
+    assert case["title"] == f"GET /check returns {expected}{qualifier}"
 
 
 def test_import_task_file_without_scope(tmp_path: Path) -> None:
