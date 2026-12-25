@@ -10,6 +10,8 @@ from testforge.domain.models import (
     WorkflowResult,
     WorkflowStatus,
 )
+from testforge.service.openapi_analyzer import OpenApiProjectAnalyzer
+from testforge.service.workflows.nodes import WorkflowAdapters
 from testforge.service.workflows.runtime import (
     ApiTestRuntime,
     compile_api_test_graph,
@@ -23,6 +25,22 @@ class ApiTestService:
 
     def __init__(self, runtime: ApiTestRuntime | None = None) -> None:
         self._runtime = compile_api_test_graph() if runtime is None else runtime
+
+    @classmethod
+    def for_openapi(cls, source: str) -> "ApiTestService":
+        """Build an offline runtime with a single local document analyzer."""
+        adapters = WorkflowAdapters(project=OpenApiProjectAnalyzer(source))
+        return cls(compile_api_test_graph(adapters))
+
+    def analysis(self, task_id: str) -> JsonObject:
+        """Read the JSON-only profile and endpoint inventory, if available."""
+        values = self._runtime.get_state(task_config(task_id)).values
+        if "project_profile" not in values:
+            return {}
+        return {
+            "project_profile": values["project_profile"],
+            "api_specs": values["api_specs"],
+        }
 
     def start(self, task: ApiTestTask) -> WorkflowStatus:
         """Start a new task and return its current status."""

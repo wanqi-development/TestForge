@@ -13,6 +13,7 @@ license-files = ["LICENSE"]
 dependencies = [
     "langgraph>=1.0,<2",
     "pydantic>=2.10,<3",
+    "pyyaml>=6.0.5",
     "typer>=0.16,<1",
 ]
 
