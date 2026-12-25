@@ -1,0 +1,40 @@
+openapi: 3.1.0
+info:
+  title: 示例目录 API
+  version: '1.0'
+paths:
+  /users:
+    get:
+      operationId: listUsers
+      tags: [users]
+      responses:
+        '200':
+          description: 用户清单
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: '#/components/schemas/User'}
+  /users/{id}:
+    get:
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: string}
+      responses:
+        '200':
+          description: 用户详情
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/User'}
+  /users2:
+    get:
+      responses:
+        '200': {description: 不属于 /users 范围}
+components:
+  schemas:
+    User:
+      type: object
+      properties:
+        id: {type: string}
