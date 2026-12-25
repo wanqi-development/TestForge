@@ -1,0 +1,49 @@
+openapi: 3.1.0
+info: {title: Users, version: '1.4'}
+servers: [{url: 'https://api.example.invalid'}]
+security: [{userAuth: [read]}]
+paths:
+  /users:
+    $ref: '#/components/pathItems/Users'
+components:
+  pathItems:
+    Users:
+      parameters:
+        - {name: limit, in: query, schema: {type: string}}
+        - {name: locale, in: header, schema: {type: string}}
+      get:
+        operationId: listUsers
+        tags: [users]
+        parameters:
+          - $ref: '#/components/parameters/Limit'
+        responses:
+          200: {$ref: '#/components/responses/Result'}
+          default: {description: Unexpected result}
+      post:
+        security: []
+        requestBody: {$ref: '#/components/requestBodies/NewUser'}
+        responses:
+          '201': {description: Created}
+  parameters:
+    Limit: {name: limit, in: query, required: true, schema: {type: integer}}
+  requestBodies:
+    NewUser:
+      required: true
+      content:
+        application/json: {schema: {$ref: '#/components/schemas/User~1Info~0'}}
+        text/plain: {schema: {type: string}}
+  responses:
+    Result: {$ref: '#/components/responses/Success'}
+    Success:
+      description: Found users
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/User~1Info~0'}
+          example: {memo: fixture-not-in-summary}
+  securitySchemes:
+    userAuth: {type: oauth2, flows: {}}
+  schemas:
+    User/Info~:
+      type: object
+      properties:
+        manager: {$ref: '#/components/schemas/User~1Info~0'}
